@@ -124,6 +124,35 @@ def resolve_source_file(path: str | Path) -> str:
     raise ProbeError("strm 文件编码无法识别")
 
 
+def _snippet(stderr: str, limit: int = 120) -> str:
+    """从 ffprobe 的报错里抽一小段「真正的原因」。
+
+    ffmpeg 的报错是「链接打头、原因在结尾」，而一条转直链往往就有一百多字符。
+    原先兜底分支取 ``tail[:160]``（从**开头**截），直链一长，正好把
+    ``I/O error`` / ``403 Forbidden`` 这类关键信息整段截掉，日志里只剩一串
+    链接——线上排查时等于没记（v1.1.1 线上就踩了这个坑）。
+    这里统一：先剥 URL（链接本身没有诊断价值，还带敏感 token），再压平空白，
+    最后从**结尾**截，短到能进日志又不丢原因。
+    """
+    plain = " ".join(throttle.strip_urls(stderr or "").split())
+    if not plain:
+        return ""
+    return plain if len(plain) <= limit else "…" + plain[-limit:]
+
+
+def _with_note(reason: str, stderr: str) -> str:
+    """给可读原因补一句原始报错，方便下次一眼定因。
+
+    重复内容不补（``地址返回 403`` 已经说清楚了，再贴一遍 ``Server returned
+    403`` 只是噪音）。分类走的是 :func:`links.classify`，它只认语义状态码和
+    固定短语，附加的英文原文不会改变判定结果。
+    """
+    note = _snippet(stderr)
+    if not note or note.lower() in reason.lower():
+        return reason
+    return f"{reason}（原始报错：{note}）"
+
+
 def _classify_error(stderr: str, url: str) -> str:
     """把 ffprobe 的报错翻译成人能看懂的原因。
 
@@ -137,33 +166,46 @@ def _classify_error(stderr: str, url: str) -> str:
     match = re.match(r"^[a-z]+://([^/:]+)", url, re.I)
     if match:
         host = match.group(1)
+    who = host or "源站"
 
     if "connection refused" in text:
-        return f"连接被拒绝：{host} 上没有服务在监听，检查地址或内网穿透"
-    if code == "429" or "too many requests" in text:
-        return f"地址返回 429：{host} 认为请求过于频繁，已自动退避"
-    if code == "503" or "service unavailable" in text:
-        return f"地址返回 503：{host} 可能正在限流，已自动退避"
-    if code == "504" or "gateway time" in text:
-        return f"地址返回 504：{host} 网关超时，通常是并发太高被限流，已自动退避"
-    if "timed out" in text or "timeout" in text:
-        return f"连接超时：{host} 响应太慢或不可达"
-    if "name or service not known" in text or "getaddrinfo" in text:
-        return f"域名解析失败：{host}"
-    if code == "404" or "not found" in text:
-        return "地址返回 404，文件可能已被删除或移动"
-    if code == "403" or "forbidden" in text:
-        return "地址返回 403，可能需要鉴权或链接已过期"
-    if code == "401" or "unauthorized" in text:
-        return "地址要求鉴权，检查网盘或中转服务的登录状态"
-    if "invalid data" in text or "moov atom" in text:
-        return "文件结构异常，可能下载不完整或不是有效视频"
-    if "protocol not found" in text:
-        return "不支持的协议，检查 strm 里的地址格式"
-    if "server returned 5" in text or "5xx" in text:
-        return f"服务端 5xx：{host} 多半是并发被限流，已自动退避后重试"
-    tail = stderr.strip().splitlines()[-1] if stderr.strip() else "未知错误"
-    return f"探测失败：{tail[:160]}"
+        reason = f"连接被拒绝：{who} 上没有服务在监听，检查地址或内网穿透"
+    elif code == "429" or "too many requests" in text:
+        reason = f"地址返回 429：{host} 认为请求过于频繁，已自动退避"
+    elif code == "503" or "service unavailable" in text:
+        reason = f"地址返回 503：{host} 可能正在限流，已自动退避"
+    elif code == "504" or "gateway time" in text:
+        reason = f"地址返回 504：{host} 网关超时，通常是并发太高被限流，已自动退避"
+    elif "timed out" in text or "timeout" in text:
+        reason = f"连接超时：{who} 响应太慢或不可达"
+    elif ("name or service not known" in text or "getaddrinfo" in text
+          or "temporary failure in name resolution" in text
+          or "failed to resolve" in text):
+        reason = f"域名解析失败：{host}"
+    elif code == "404" or "not found" in text:
+        reason = "地址返回 404，文件可能已被删除或移动"
+    elif code == "403" or "forbidden" in text:
+        reason = "地址返回 403，可能需要鉴权或链接已过期"
+    elif code == "401" or "unauthorized" in text:
+        reason = "地址要求鉴权，检查网盘或中转服务的登录状态"
+    elif "stream ends prematurely" in text:
+        # 典型形态：中转 / 网关没给视频，而是回了一个网页（访问认证页、错误页、
+        # 登录页）。ffprobe 只会说「流在 N 字节就结束了」，看不出是被谁顶替的。
+        reason = (f"收到的不是视频：{who} 返回的内容在中途就结束，"
+                  "多半是被中转 / 网关的提示页（访问认证、错误页、登录页）顶替了")
+    elif "i/o error" in text or "input/output error" in text:
+        reason = f"读取中断（I/O error）：{who} 传到一半断了，检查中转服务或链接是否失效"
+    elif "invalid data" in text or "moov atom" in text:
+        reason = "文件结构异常，可能下载不完整或不是有效视频"
+    elif "protocol not found" in text:
+        reason = "不支持的协议，检查 strm 里的地址格式"
+    elif "server returned 5" in text or "5xx" in text:
+        reason = f"服务端 5xx：{host} 多半是并发被限流，已自动退避后重试"
+    else:
+        tail = stderr.strip().splitlines()[-1] if stderr.strip() else "未知错误"
+        # 从结尾截：原因在最后一段，链接在开头
+        reason = f"探测失败：{_snippet(tail) or '未知错误'}"
+    return _with_note(reason, stderr)
 
 
 def probe(source: str, timeout: int = 20,

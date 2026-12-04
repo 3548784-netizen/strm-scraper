@@ -196,6 +196,9 @@ class Runner:
         self.processed = 0
         self.succeeded = 0
         self.failed = 0
+        # 本轮失败原因计数（原因头 → 次数）：整批同一个原因时汇总提一句，
+        # 免得 12 条一模一样的 WARNING 把「地址层挂了」淹成「这 12 个文件有问题」
+        self.fail_reasons: dict[str, int] = {}
         self.current: dict[str, float] = {}
         self.started_at = 0.0
         self.finished_at = 0.0
@@ -241,6 +244,7 @@ class Runner:
             self._abort.clear()
             self._cancelled = False
             self.processed = self.succeeded = self.failed = 0
+            self.fail_reasons.clear()
             self.current.clear()
             self.started_at = time.time()
             self.finished_at = 0.0
@@ -427,6 +431,23 @@ class Runner:
                 log.info("本轮结束：处理 %s，成功 %s，失败 %s，用时 %.1f 分钟",
                          self.processed, self.succeeded, self.failed,
                          self._net_elapsed() / 60)
+                self._log_common_failure()
+
+    def _log_common_failure(self) -> None:
+        """整轮失败原因完全相同时，额外汇总一句。
+
+        12 条一模一样的 WARNING，翻日志时很难意识到「这是地址 / 中转那一层
+        挂了，不是这 12 个文件各有毛病」。汇总一句能直接把方向指到地址层，
+        省掉一次来回排查。
+        """
+        with self._lock:
+            reasons = dict(self.fail_reasons)
+            processed, failed = self.processed, self.failed
+        if failed < 2 or processed != failed or len(reasons) != 1:
+            return
+        reason, count = next(iter(reasons.items()))
+        log.warning("本轮 %s 个全部失败，原因完全相同：%s —— 先查地址 / 中转这一层，"
+                    "再怀疑单个文件", count, reason)
 
     def _scan(self, full: bool, only: set[str] | None = None) -> int:
         cfg = self.cfg
@@ -744,8 +765,10 @@ class Runner:
             else:
                 delay = links.retry_delay(attempts, kind)
             self.store.mark_failed(item.path, result.reason, retry_after=delay)
+            key = _group_reason(result.reason)
             with self._lock:
                 self.failed += 1
+                self.fail_reasons[key] = self.fail_reasons.get(key, 0) + 1
             log.warning("[失败] %s | %s%s", target.stem[:60], result.reason,
                         f"，{delay:.0f} 秒后重试" if delay else "",
                         extra={"item": item.path})
@@ -770,6 +793,15 @@ class Runner:
             self._on_refresh(paths)
         except Exception as exc:  # noqa: BLE001 - 刷新失败不影响刮削结果
             log.warning("媒体服务器刷新失败：%s", exc)
+
+
+def _group_reason(reason: str) -> str:
+    """把失败原因归并成「同一类」。
+
+    原因里可能带「（原始报错：…）」，每个文件的实际报错细节不同（字节数、
+    状态码尾注），直接拿来当键会把同一类失败拆成一堆。这里只取原因头。
+    """
+    return (reason or "").split("（原始报错：")[0].strip()
 
 
 def _size(value: int | None) -> str:

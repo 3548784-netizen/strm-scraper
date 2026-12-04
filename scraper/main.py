@@ -139,6 +139,12 @@ def doctor(cfg: Config, log_files: LogFiles) -> int:
     if not log_files.main:
         log.warning("日志没有写文件，出问题只能看 docker logs")
 
+    # 地址改道是「静默生效」的配置：不打印一行，用户永远不知道它有没有起作用
+    if cfg.links.host_map:
+        pairs = "，".join(f"{k} → {v}" for k, v in cfg.links.host_map.items())
+        log.info("地址改道 %s 条（探测 / 抓帧直连内网，strm 与台账不变）：%s",
+                 len(cfg.links.host_map), pairs)
+
     if not cfg.web.auth.enabled:
         log.warning("网页登录已关闭（web.auth.enabled=false），能访问端口的人都能操作")
     else:

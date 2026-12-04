@@ -275,6 +275,8 @@ class LinksConfig:
     acquire_timeout: float = 180.0
     bypass_hosts: list[str] = field(
         default_factory=lambda: ["127.0.0.1", "localhost", "::1"])
+    # 公网地址 → 内网地址：strm 里写的是穿透域名，服务其实就在本机时用它改道
+    host_map: dict[str, str] = field(default_factory=dict)
     cooldown_seconds: float = 60.0
     degrade_gap_ms: int = 800
     recover_every: int = 8

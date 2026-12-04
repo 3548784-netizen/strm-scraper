@@ -93,6 +93,8 @@ class Settings:
     queue_max: int = 2000
     acquire_timeout: float = 180.0
     bypass_hosts: tuple[str, ...] = ("127.0.0.1", "localhost", "::1")
+    # 地址改道：strm 里是公网地址，但服务就在内网 → 请求时换成本机可达的地址
+    host_map: dict[str, str] = field(default_factory=dict)
     # 撞墙后的自适应降级
     cooldown_seconds: float = 60.0
     degrade_gap_ms: int = 800
@@ -124,6 +126,8 @@ class Settings:
         if "bypass_hosts" in data:
             data["bypass_hosts"] = tuple(str(h).strip().lower()
                                          for h in (data["bypass_hosts"] or ()) if h)
+        if "host_map" in data:
+            data["host_map"] = clean_host_map(data["host_map"])
         s = cls(**data)
         s.clamp()
         return s
@@ -179,6 +183,7 @@ class Settings:
             "retry_jitter": self.retry_jitter,
             "retry_max_attempts": self.retry_max_attempts,
             "bypass_hosts": list(self.bypass_hosts),
+            "host_map": dict(self.host_map),
         }
 
 
@@ -213,6 +218,80 @@ def _bypassed(host: str, s: Settings) -> bool:
     bare = _bare_host(host)
     # 带方括号的 IPv6（[::1]）也要能和白名单里的 ::1 对上
     return bare in s.bypass_hosts or host in s.bypass_hosts
+
+
+# ----------------------------------------------------------------------
+# 地址改道：公网地址 → 内网地址
+# ----------------------------------------------------------------------
+
+def clean_host_map(raw: Any) -> dict[str, str]:
+    """把配置里的映射整理成 ``{源 host[:port]（小写）: 目标地址}``。
+
+    写错的条目直接丢：一条 typo 不该把整批请求改到一个不存在的地址上去。
+    键里带 ``://`` 的也丢掉——键只认 ``host[:port]``，避免和值混淆。
+    """
+    out: dict[str, str] = {}
+    if not isinstance(raw, dict):
+        return out
+    for key, value in raw.items():
+        src = str(key or "").strip().lower()
+        dst = str(value or "").strip()
+        if src and dst and "://" not in src:
+            out[src] = dst
+    return out
+
+
+def map_host(url: str, settings: Settings | None = None) -> str:
+    """按 ``links.host_map`` 把公网地址换成本机可达的地址。
+
+    用在自己搭了内网穿透的场景：strm 里写的是隧道域名，浏览器点过一次访问
+    认证就能播，但容器里的 ffprobe 永远点不了那个按钮——每个文件都只拿到一
+    个认证页。而服务其实就在同一台 NAS 上，配一张表让探测 / 抓帧直接走内网，
+    既绕过中转的认证页，也不占上行带宽。
+
+    只影响**请求**：strm 文件、直链台账、界面上显示的地址都不变，同一份产物
+    换台机器照样能用；哪天映射配错了，删掉配置就恢复原样。
+
+    键是 ``host[:port]``（不区分大小写，先按完整的 host:port 匹配，再退回只
+    比 host）。值可以写：
+
+    * ``192.168.5.20:41034`` —— 默认 ``http``：穿透隧道是前端 TLS、后端明文，
+      内网这头通常没有证书；
+    * ``https://10.0.0.9:8443`` / ``http://127.0.0.1:41034/litepan`` —— 完整
+      写法会连 scheme 和路径前缀一起带上；
+    * 不写端口就沿用原地址的端口（同一台机器换个网卡地址，端口一般不变）。
+    """
+    s = settings or SETTINGS
+    table = s.host_map
+    if not table or not is_network(url):
+        return url
+    parts = urllib.parse.urlsplit(url)
+    netloc = (parts.netloc or "").lower()
+    if not netloc:
+        return url
+    # 去掉 user:pass@ 再匹配，键里一般不会带凭据
+    hostport = netloc.rsplit("@", 1)[-1]
+    target = table.get(hostport) or table.get(_bare_host(hostport))
+    if not target:
+        return url
+
+    if "://" in target:
+        parsed = urllib.parse.urlsplit(target)
+        scheme, dest, prefix = parsed.scheme, parsed.netloc, parsed.path.rstrip("/")
+    else:
+        scheme, dest, prefix = "http", target.strip().rstrip("/"), ""
+    if not dest:
+        return url
+
+    try:
+        has_port = bool(urllib.parse.urlsplit("//" + dest).port)
+    except ValueError:
+        return url                      # 目标地址本身写错了，别把请求改坏
+    if not has_port and parts.port:
+        dest = f"{dest}:{parts.port}"
+
+    path = f"{prefix}{parts.path}" if prefix else parts.path
+    return urllib.parse.urlunsplit((scheme, dest, path, parts.query, parts.fragment))
 
 
 # ----------------------------------------------------------------------
@@ -775,8 +854,14 @@ def lease(source: str | Path, abort: threading.Event | None = None):
 
 
 def resolve_source(path: str | Path) -> str:
+    """strm → 播放地址（已按 ``host_map`` 改道）。
+
+    所有真实请求（探测、抓帧、选帧）都从这里拿地址，所以改道只在这一处生效：
+    台账里存的、界面上显示的仍是 strm 原文那条地址。
+    """
     reg = _REGISTRY
-    return reg.resolve(path) if reg is not None else _read_strm(path)
+    url = reg.resolve(path) if reg is not None else _read_strm(path)
+    return map_host(url)
 
 
 def note_result(path: str | Path, ok: bool, error: str = "") -> None:

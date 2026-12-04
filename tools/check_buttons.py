@@ -412,6 +412,22 @@ def main() -> int:
               and ver["text"] == "v" + str(api_ver) and bool(ver["title"]),
               f"api={api_ver} ui={ver}")
 
+        # 地址改道是「静默生效」的输入框：少接一头，界面上填了等于没填，
+        # 而且不会有任何报错——只能靠这条断言盯住
+        pg.click('.tab[data-tab="settings"]')
+        pg.wait_for_selector("#setLinkMap", timeout=8000)
+        map_field = pg.evaluate("""() => {
+            const ta = document.getElementById('setLinkMap');
+            const cs = getComputedStyle(ta);
+            return {rows: ta.rows, w: ta.getBoundingClientRect().width,
+                    display: cs.display,
+                    hasLink: 'host_map' in settingsPayload([]).links};
+        }""")
+        check("设置页有「地址改道」输入框，且会被一起提交",
+              bool(map_field) and map_field["w"] > 200
+              and map_field["display"] != "none" and map_field["hasLink"],
+              str(map_field))
+
         check("整轮没有 JS 报错", not errors, str(errors[:3]))
         b.close()
 

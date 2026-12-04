@@ -1749,6 +1749,13 @@
               <input id="setLinkTtl" type="number" min="1" max="100000" step="30">
               <small>过期只标记，不删除、不批量复验</small></label>
           </div>
+          <div class="set-grid">
+            <label class="fld wide"><span>地址改道（每行一条：公网 host:端口=内网地址）</span>
+              <textarea id="setLinkMap" rows="2" spellcheck="false"
+                placeholder="www-media.u4192267.nyat.app:41034=192.168.5.20:41034"></textarea>
+              <small>strm 里是内网穿透域名、服务其实就在本机时填这里：探测和抓帧直接走内网，
+                不受隧道访问认证影响，也不占上行带宽。strm 文件与台账不改，留空即关闭。</small></label>
+          </div>
           <p class="set-note">连接台账记在状态库里：一条 strm 的直链只在首次或文件变化时解析，
             重启、任务删除、批量任务涌入都不会让它失效。失败任务到期才重新入队，
             不会因为点一次「立即执行」就把整批失败重放出去。更多参数与行为约定见
@@ -5567,6 +5574,7 @@ function fillLinkSettings(lk) {
   $('setLinkRetry').value = lk.retry_base_seconds ?? 30;
   $('setLinkAttempts').value = lk.retry_max_attempts ?? 5;
   $('setLinkTtl').value = lk.link_ttl_minutes ?? 360;
+  $('setLinkMap').value = mapToText(lk.host_map || {});
 }
 
 /* 实时在途 / 排队 / 降级状态，方便判断是不是被网盘掐了 */
@@ -6064,6 +6072,7 @@ function settingsPayload(roots) {
       retry_base_seconds: Number($('setLinkRetry').value),
       retry_max_attempts: Number($('setLinkAttempts').value),
       link_ttl_minutes: Number($('setLinkTtl').value),
+      host_map: textToMap($('setLinkMap').value),
     },
     servers: collectServers(),
   };

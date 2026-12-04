@@ -2638,6 +2638,7 @@ def create_app(cfg: Config, store: StateStore, runner: Runner,
                 "retry_base_seconds": cfg.links.retry_base_seconds,
                 "retry_max_attempts": cfg.links.retry_max_attempts,
                 "link_ttl_minutes": cfg.links.link_ttl_minutes,
+                "host_map": dict(cfg.links.host_map or {}),
             },
             "servers": [_server_public(server) for server in (cfg.servers or [])],
             "account": {
@@ -2918,6 +2919,14 @@ def create_app(cfg: Config, store: StateStore, runner: Runner,
                 draft.links.retry_base_seconds = float(
                     _as_int(raw_links["retry_base_seconds"], 1, 86400, "重试基准间隔")
                 )
+            if "host_map" in raw_links:
+                # 只收 host[:port]=地址 这种形状；写错的条目在 clean_host_map 里丢掉，
+                # 不能让一条 typo 把整批探测改到不存在的地址上
+                raw_map = raw_links["host_map"]
+                if isinstance(raw_map, dict):
+                    draft.links.host_map = links.clean_host_map(raw_map)
+                elif raw_map in (None, "", []):
+                    draft.links.host_map = {}
 
         notes = draft.validate()
         # 全部校验通过后才把值搬回正在使用的配置对象。这里不整体替换对象：

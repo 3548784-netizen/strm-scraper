@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""视觉回归：把 Amane 主题的设计令牌、交互状态和响应式断点钉死。
+"""视觉回归：把 v2 外壳的设计令牌、双主题、交互状态和响应式断点钉死。
 
 check_ui_sweep.py 管「点下去会不会炸」，这个管「看起来对不对」：
-配色是不是中性灰阶 + 品牌蓝、有没有残留渐变或毛玻璃、按钮和输入框的
-默认 / 悬停 / 焦点 / 禁用 / 加载五态、宽屏到手机有没有横向溢出。
+浅色是不是默认、深色能不能切回来、侧边栏与卡片是不是同一套令牌、
+按钮和输入框的默认 / 悬停 / 焦点 / 禁用 / 加载五态、宽屏到手机有没有横向溢出。
 
     python tools/check_theme.py --base http://127.0.0.1:6672
 
@@ -22,12 +22,20 @@ from playwright.sync_api import sync_playwright
 FAIL: list[str] = []
 VIEWPORTS = [(1500, 950), (1280, 800), (1024, 700), (480, 820)]
 
-BG = "rgb(36, 36, 36)"
-CARD = "rgb(31, 31, 31)"
-LINE = "rgb(66, 66, 66)"
-BLUE = "rgb(26, 113, 255)"
-SOLID = "rgb(0, 85, 204)"
-SOLID_HOVER = "rgb(0, 73, 180)"
+# 浅色（默认）
+BG = "rgb(247, 248, 252)"
+SIDE = "rgb(238, 241, 248)"
+CARD = "rgb(255, 255, 255)"
+LINE = "rgb(229, 231, 235)"
+BLUE = "rgb(26, 115, 232)"
+SOLID = "rgb(26, 115, 232)"
+SOLID_HOVER = "rgb(21, 88, 176)"
+ACCENT_SOFT = "rgb(232, 240, 254)"
+
+# 深色
+BG_DARK = "rgb(15, 17, 21)"
+SIDE_DARK = "rgb(11, 13, 17)"
+CARD_DARK = "rgb(22, 26, 32)"
 
 
 def check(name: str, ok: bool, extra: str = "") -> None:
@@ -49,35 +57,66 @@ def css(pg, selector: str, *props: str, pseudo: str | None = None) -> dict:
 
 
 def main_theme(pg) -> None:
-    print("\n---------- 1. 设计令牌 ----------")
+    print("\n---------- 1. 设计令牌（浅色默认） ----------")
     body = css(pg, "body", "backgroundColor", "fontFamily")
-    check("页面底色是 Amane 的 dark[7] #242424", body["backgroundColor"] == BG,
+    check("页面底色是 v2 浅色 #F7F8FC", body["backgroundColor"] == BG,
           body["backgroundColor"])
-    check("字体栈与 Amane 一致（IBM Plex Sans 打头）",
-          body["fontFamily"].startswith('"IBM Plex Sans"'), body["fontFamily"][:48])
+    check("字体栈 Inter 打头，中文回落 Noto Sans SC",
+          body["fontFamily"].startswith("Inter")
+          and '"Noto Sans SC"' in body["fontFamily"], body["fontFamily"][:48])
+    side = css(pg, ".side", "width", "backgroundColor")
+    check("侧边栏 256px、底色 #EEF1F8",
+          side["width"] == "256px" and side["backgroundColor"] == SIDE,
+          f'{side["width"]} / {side["backgroundColor"]}')
     card = css(pg, ".set-card", "borderRadius", "borderTopColor", "backgroundColor")
-    check("卡片 8px 圆角 / 1px 中性描边",
-          card["borderRadius"] == "8px" and card["borderTopColor"] == LINE,
-          f'{card["borderRadius"]} / {card["borderTopColor"]}')
+    check("卡片 8px 圆角 / 1px 描边 / 白底",
+          card["borderRadius"] == "8px" and card["borderTopColor"] == LINE
+          and card["backgroundColor"] == CARD,
+          f'{card["borderRadius"]} / {card["borderTopColor"]} / {card["backgroundColor"]}')
     btn = css(pg, "#btnStart", "backgroundColor", "backgroundImage", "fontWeight", "boxShadow")
     check("主按钮是实心品牌蓝，无渐变无辉光",
           btn["backgroundColor"] == SOLID and btn["backgroundImage"] == "none"
           and btn["boxShadow"] == "none" and btn["fontWeight"] == "600",
           f'{btn["backgroundColor"]} / {btn["backgroundImage"]}')
     top = css(pg, ".topbar", "backgroundImage")
-    check("顶栏不用渐变", top["backgroundImage"] == "none", top["backgroundImage"])
+    check("标题栏不用渐变", top["backgroundImage"] == "none", top["backgroundImage"])
     modal = css(pg, ".modal", "backdropFilter")
     check("弹窗遮罩不用毛玻璃（原生弹层定位隐患）",
           modal["backdropFilter"] == "none", modal["backdropFilter"])
+    nav = css(pg, ".side .tab.active", "backgroundColor", "color", "borderRadius")
+    check("选中导航是实心蓝胶囊、白字",
+          nav["backgroundColor"] == SOLID and nav["color"] == "rgb(255, 255, 255)"
+          and nav["borderRadius"] == "18px", str(nav))
 
-    print("\n---------- 2. 交互五态 ----------")
-    # 顶栏主按钮只在任务类页面是 primary；设置页会被 JS 降权成 accent-outline
+    print("\n---------- 2. 深浅双主题 ----------")
+    pg.click("#btnTheme")
+    pg.wait_for_timeout(300)
+    dark_body = css(pg, "body", "backgroundColor")
+    dark_side = css(pg, ".side", "backgroundColor")
+    dark_card = css(pg, ".set-card", "backgroundColor")
+    check("切深色后页面底色 #0F1115", dark_body["backgroundColor"] == BG_DARK,
+          dark_body["backgroundColor"])
+    check("切深色后侧边栏 #0B0D11", dark_side["backgroundColor"] == SIDE_DARK,
+          dark_side["backgroundColor"])
+    check("切深色后卡片 #161A20", dark_card["backgroundColor"] == CARD_DARK,
+          dark_card["backgroundColor"])
+    check("深色下主按钮仍是实心蓝",
+          css(pg, "#btnStart", "backgroundColor")["backgroundColor"] == "rgb(47, 123, 234)",
+          css(pg, "#btnStart", "backgroundColor")["backgroundColor"])
+    pg.click("#btnTheme")
+    pg.wait_for_timeout(300)
+    back = css(pg, "body", "backgroundColor")
+    check("再点一次回到浅色", back["backgroundColor"] == BG, back["backgroundColor"])
+    pg.evaluate("""() => localStorage.setItem('strm-scraper.theme', 'light')""")
+
+    print("\n---------- 3. 交互五态 ----------")
+    # 标题栏主按钮只在任务类页面是 primary；设置页会被 JS 降权成 accent-outline
     pg.hover("#btnStart")
     pg.wait_for_timeout(280)
     hover = css(pg, "#btnStart", "backgroundColor")
     check("主按钮悬停压深一档", hover["backgroundColor"] == SOLID_HOVER,
           hover["backgroundColor"])
-    # 切到设置页后 JS 会把顶栏主按钮降权成 accent-outline，正好验描边态
+    # 切到设置页后 JS 会把主按钮降权成 accent-outline，正好验描边态
     pg.click('[data-tab="settings"]')
     pg.wait_for_timeout(350)
     outline = css(pg, "#btnStart", "backgroundColor")
@@ -86,7 +125,7 @@ def main_theme(pg) -> None:
     outline_hover = css(pg, "#btnStart", "backgroundColor")
     check("描边 / 选中按钮悬停比默认更深",
           outline["backgroundColor"] != outline_hover["backgroundColor"]
-          and "26, 113, 255" in outline_hover["backgroundColor"],
+          and outline["backgroundColor"] == ACCENT_SOFT,
           f'{outline["backgroundColor"]} → {outline_hover["backgroundColor"]}')
 
     inp = 'section.pane.active input[type="text"]'
@@ -94,7 +133,7 @@ def main_theme(pg) -> None:
     pg.wait_for_timeout(220)
     focus = css(pg, inp, "borderColor", "boxShadow")
     check("输入框聚焦是 2px 蓝环，不是发光",
-          focus["borderColor"] == BLUE and "26, 113, 255" in focus["boxShadow"],
+          focus["borderColor"] == BLUE and "232, 240, 254" in focus["boxShadow"],
           focus["borderColor"])
     disabled = pg.evaluate("""() => {
       const b = document.querySelector('#btnStart');
@@ -130,7 +169,7 @@ def main_theme(pg) -> None:
 
 
 def responsive(pg) -> None:
-    print("\n---------- 3. 响应式（含 flat 视图行尾按钮） ----------")
+    print("\n---------- 4. 响应式（含 flat 视图行尾按钮） ----------")
     pg.evaluate("""() => localStorage.removeItem('strm-scraper.prefs.v1')""")
     pg.click('[data-tab="tasks"]')
     pg.wait_for_timeout(250)
@@ -169,7 +208,7 @@ def responsive(pg) -> None:
 
 
 def login_theme(b, login_url: str) -> None:
-    print("\n---------- 4. 登录页 ----------")
+    print("\n---------- 5. 登录页 ----------")
     pg = b.new_page(viewport={"width": 1200, "height": 800})
     errs: list[str] = []
     pg.on("pageerror", lambda e: errs.append(str(e)[:140]))
@@ -187,7 +226,7 @@ def login_theme(b, login_url: str) -> None:
     pg.wait_for_timeout(220)
     focus = css(pg, "#username", "borderColor", "boxShadow")
     check("登录输入框聚焦蓝环", focus["borderColor"] == BLUE
-          and "26, 113, 255" in focus["boxShadow"], focus["borderColor"])
+          and "232, 240, 254" in focus["boxShadow"], focus["borderColor"])
     loading = pg.evaluate("""() => {
       const b = document.querySelector('#btn');
       b.classList.add('is-loading'); b.disabled = true;
@@ -199,6 +238,12 @@ def login_theme(b, login_url: str) -> None:
     check("登录加载态圆环 + 禁用透明度",
           loading["animation"] == "amane-spin" and loading["size"] == "12px"
           and loading["opacity"] == "0.38", str(loading))
+    pg.evaluate("""() => { document.documentElement.dataset.theme = 'dark'; }""")
+    pg.wait_for_timeout(200)
+    dark = css(pg, ".card", "backgroundColor")
+    check("登录页切深色后卡片 #161A20", dark["backgroundColor"] == CARD_DARK,
+          dark["backgroundColor"])
+    pg.evaluate("""() => { document.documentElement.dataset.theme = 'light'; }""")
     pg.set_viewport_size({"width": 390, "height": 760})
     pg.wait_for_timeout(250)
     narrow = pg.evaluate("""() => ({sw: document.documentElement.scrollWidth, vw: innerWidth,
@@ -221,6 +266,9 @@ def main() -> int:
         pg.on("pageerror", lambda e: errs.append(str(e)[:140]))
         pg.goto(args.base, wait_until="networkidle", timeout=30000)
         pg.wait_for_timeout(500)
+        pg.evaluate("""() => localStorage.setItem('strm-scraper.theme', 'light')""")
+        pg.reload(wait_until="networkidle")
+        pg.wait_for_timeout(400)
         main_theme(pg)
         responsive(pg)
         check("主界面没有 JS 报错", not errs, "; ".join(errs[:2]))

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231a71ff'/%3E%3Crect x='7' y='9' width='18' height='14' rx='2.5' fill='none' stroke='white' stroke-width='2'/%3E%3Ccircle cx='12' cy='14' r='1.5' fill='white'/%3E%3Cpath d='M7 21l5-5 3.5 3.5L19 16l6 6' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
 <title>strm-scraper</title>
 <style>
@@ -109,6 +109,100 @@
     /* 字体栈与 Amane 完全一致；等宽用于路径、日志、计数 */
     --font: "IBM Plex Sans", "Noto Sans SC", "Segoe UI", system-ui, -apple-system, sans-serif;
     --font-mono: "IBM Plex Mono", "JetBrains Mono", ui-monospace, monospace;
+  }
+  /* ==========================================================================
+     v2 设计令牌：浅色为默认，[data-theme="dark"] 切深色
+     变量名沿用旧体系，下面所有组件样式无需改动即可换肤
+     ========================================================================== */
+  :root {
+    --bg: #F7F8FC;            /* 页面底 */
+    --bg-deep: #EEF1F8;       /* 侧边栏 */
+    --surface: #FFFFFF;       /* 卡片 / 表格 / 弹窗 */
+    --surface-2: #FFFFFF;     /* 输入框 / 次按钮底 */
+    --surface-3: #F1F3F8;     /* 悬停 / 分段控件槽 / 弱底 */
+    --surface-4: #E5E7EB;     /* 按下 / 滚动条 */
+
+    --line-soft: #E5E7EB;
+    --line: #E5E7EB;
+    --line-strong: #C9CED6;
+
+    --text: #0F1419;
+    --text-2: #5B6472;
+    --text-3: #8A93A1;
+    --text-4: #8A93A1;
+
+    --accent: #1A73E8;
+    --accent-hover: #1558B0;
+    --accent-ink: #1558B0;
+    --accent-soft: #E8F0FE;
+    --accent-soft-hover: #D6E4FD;
+    --accent-line: #A8C7F7;
+    --accent-solid: #1A73E8;
+    --accent-solid-hover: #1558B0;
+
+    --ok: #1E8E3E;
+    --ok-soft: #E6F4EA;
+    --ok-ink: #1E8E3E;
+    --warn: #B06000;
+    --warn-soft: #FEF7E0;
+    --warn-ink: #B06000;
+    --err: #D93025;
+    --err-soft: #FCE8E6;
+    --err-ink: #D93025;
+    --jf: #1A73E8;
+    --jf-soft: #E8F0FE;
+    --jf-ink: #1558B0;
+
+    --topbar-top: transparent;
+    --sh-1: 0 1px 2px rgba(15, 20, 25, .06);
+    --sh-2: 0 4px 12px rgba(15, 20, 25, .10);
+    --sh-3: 0 12px 32px rgba(15, 20, 25, .16);
+
+    --font: "Inter", "Noto Sans SC", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace;
+  }
+  html[data-theme="dark"] {
+    --bg: #0F1115;
+    --bg-deep: #0B0D11;
+    --surface: #161A20;
+    --surface-2: #1B2028;
+    --surface-3: #232933;
+    --surface-4: #2C333E;
+
+    --line-soft: #232933;
+    --line: #2C333E;
+    --line-strong: #3A424E;
+
+    --text: #E8EBF0;
+    --text-2: #B4BBC6;
+    --text-3: #8A93A1;
+    --text-4: #6B7482;
+
+    --accent: #5B9BFF;
+    --accent-hover: #8AB8FF;
+    --accent-ink: #8AB8FF;
+    --accent-soft: rgba(91, 155, 255, .16);
+    --accent-soft-hover: rgba(91, 155, 255, .26);
+    --accent-line: rgba(91, 155, 255, .45);
+    --accent-solid: #2F7BEA;
+    --accent-solid-hover: #1A73E8;
+
+    --ok: #4CC38A;
+    --ok-soft: rgba(76, 195, 138, .16);
+    --ok-ink: #6FD6A0;
+    --warn: #F0B429;
+    --warn-soft: rgba(240, 180, 41, .16);
+    --warn-ink: #F5C95B;
+    --err: #F2655C;
+    --err-soft: rgba(242, 101, 92, .16);
+    --err-ink: #FF8A82;
+    --jf: #5B9BFF;
+    --jf-soft: rgba(91, 155, 255, .16);
+    --jf-ink: #8AB8FF;
+
+    --sh-1: 0 1px 2px rgba(0, 0, 0, .32);
+    --sh-2: 0 4px 12px rgba(0, 0, 0, .40);
+    --sh-3: 0 12px 32px rgba(0, 0, 0, .52);
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; height: 100%; }
@@ -1345,28 +1439,207 @@
     .set-body { padding: var(--s3); }
     .log-line { gap: var(--s2); }
   }
+  /* ==========================================================================
+     v2 外壳：左侧边栏 + 页面标题栏 + 卡片化内容区
+     只改布局与容器外观，组件内部结构与 JS 依赖的 class / id 一律不动
+     ========================================================================== */
+  body { display: block; }
+  .app { display: flex; height: 100vh; overflow: hidden; }
+
+  /* ---------- 侧边栏 ---------- */
+  .side {
+    width: 256px; flex: none; display: flex; flex-direction: column; gap: 4px;
+    padding: 16px 12px; background: var(--bg-deep);
+    border-right: 1px solid var(--line); overflow-y: auto;
+  }
+  .side .brand { padding: 0 8px; height: 44px; gap: 10px; }
+  .side .mark { width: 28px; height: 28px; border-radius: 8px; }
+  .side .mark svg { width: 16px; height: 16px; }
+  .side h1 { font-size: 15px; }
+  .side .sub { max-width: 168px; font-size: 11px; margin-top: 1px; }
+  .side-group { padding: 10px 12px 4px; font-size: 11px; font-weight: 500; color: var(--text-3); }
+  .side .tabs {
+    display: flex; flex-direction: column; gap: 2px; padding: 0; border: 0;
+    background: none; overflow: visible;
+  }
+  .side .tab {
+    width: 100%; height: 36px; padding: 0 12px; border: 0; border-radius: 18px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 14px; color: var(--text-2); background: none;
+  }
+  .side .tab:hover:not(.active) { background: var(--surface-3); color: var(--text); }
+  .side .tab.active { background: var(--accent-solid); color: #fff; font-weight: 500; }
+  /* 通用按钮 hover 规则的选择器更重，这里把选中态的 hover 抢回来，否则白字会落到浅灰底上 */
+  .side .tab.active:hover:not(:disabled):not(.is-loading) {
+    background: var(--accent-solid-hover); color: #fff; border-color: transparent;
+  }
+  .switch { white-space: nowrap; flex: none; }
+  .side .tab .n { margin-left: 0; font-size: 12px; color: var(--text-3); font-family: var(--font-mono); }
+  .side .tab.active .n { color: rgba(255, 255, 255, .86); }
+  .side-spacer { flex: 1; min-height: 12px; }
+  .side-fmts {
+    padding: 8px 12px; font-size: 11px; line-height: 1.6; color: var(--text-4);
+    border-top: 1px solid var(--line-soft);
+  }
+  .side-account {
+    display: flex; align-items: center; gap: 6px; padding: 8px 4px 0;
+    border-top: 1px solid var(--line-soft);
+  }
+  .side-account .avatar {
+    width: 28px; height: 28px; flex: none; border-radius: 50%;
+    display: grid; place-items: center; background: var(--accent-soft);
+    color: var(--accent-ink); font-size: 13px; font-weight: 600;
+  }
+  .side-account .acc-name {
+    flex: 1; min-width: 0; font-size: 13px; color: var(--text);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .side-account button { height: 28px; padding: 0 8px; font-size: 12px; }
+  .side-theme { display: flex; padding: 0 4px; }
+  .side-theme button { width: 100%; justify-content: flex-start; height: 32px; }
+
+  /* ---------- 主区 ---------- */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .topbar {
+    background: none; border: 0; padding: 20px 24px 0; min-height: 0;
+    align-items: flex-start; gap: var(--s4);
+  }
+  .page-head { min-width: 0; }
+  .page-head h2 { margin: 0; font-size: 20px; line-height: 1.35; color: var(--text); }
+  .page-head p { margin: 4px 0 0; font-size: 12px; color: var(--text-3); }
+  .taskbar { align-items: center; }
+
+  .notice { margin: 16px 24px 0; border-radius: var(--r-md); }
+
+  /* 运行状态：卡片 + 指标块 */
+  .statusbar {
+    margin: 16px 24px 0; padding: 16px; gap: 12px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md);
+    display: grid; grid-template-columns: 1fr auto; align-items: center;
+  }
+  .statusbar .badge { grid-column: 1; justify-self: start; }
+  .statusbar .progress { grid-column: 1 / -1; grid-row: 2; flex: none; }
+  .statusbar .counts {
+    grid-column: 1 / -1; grid-row: 3; display: grid; gap: 8px;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  }
+  .statusbar .counts > span {
+    display: flex; flex-direction: column-reverse; gap: 4px; padding: 12px;
+    border-radius: var(--r-md); background: var(--surface-3);
+    font-size: 12px; color: var(--text-3);
+  }
+  .statusbar .counts b { margin: 0; font-size: 20px; line-height: 1.2; color: var(--text); }
+  .statusbar .counts > span[hidden] { display: none; }
+
+  /* 宽屏下任务列表的筛选与操作排在同一行；文件管理工具项更多，放不下时允许折行 */
+  @media (min-width: 1200px) {
+    .pane[data-pane="tasks"] .toolbar { flex-wrap: nowrap; }
+    .toolbar input[type="search"] { width: 170px; flex: 0 1 170px; min-width: 110px; }
+    .toolbar .chips { flex: none; }
+  }
+
+  main { padding: 16px 24px 24px; gap: 16px; }
+  .pane { gap: 16px; }
+
+  /* 工具栏 / 底栏不再是条带，改成内容区里的普通一行 */
+  .toolbar { padding: 0; border: 0; background: none; min-height: 36px; }
+  .footbar { padding: 0; border: 0; background: none; }
+  .crumbs { padding: 0; border: 0; background: none; }
+
+  /* 表格 / 列表 / 日志统一成卡片 */
+  .tablewrap {
+    border: 1px solid var(--line); border-radius: var(--r-md);
+    background: var(--surface); overflow: auto;
+  }
+  .pstrip, .set-card, .server, .auto-card, .srv-edit, .log-body {
+    border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface);
+  }
+  .pstrip { padding: 12px 16px; }
+  .log-body { padding: 8px 12px; font-family: var(--font-mono); }
+  .servers { padding: 0; }
+  .auto-list { padding: 0; }
+  .settings { padding: 0; gap: 16px; }
+
+  /* 表头浅底、56px 行高，与设计稿一致 */
+  thead th { height: 40px; background: var(--surface-3); color: var(--text-3); }
+  tbody td { height: 56px; }
+
+  /* 深色下选中行 / 置顶行用变量，不再写死蓝色 */
+  tbody tr.sel td { background: var(--accent-soft); }
+  tbody tr.sel:hover td { background: var(--accent-soft-hover); }
+  tr.grouprow.pinned td { background: var(--accent-soft); }
+  tr.grouprow.pinned:hover td { background: var(--accent-soft-hover); }
+  .st.ok { border-color: transparent; }
+  .st.failed, .st.pending, .st.running, .st.part { border-color: transparent; }
+
+  /* 侧边栏挤占表格宽度：1180px 以下收成 72px 图标栏，1024px 以下再收内容区留白 */
+  @media (max-width: 1180px) {
+    .side { width: 72px; padding: 12px 8px; }
+    .side .brand-text, .side-group, .side-fmts, .side-account .acc-name,
+    .side .tab .n, .side-theme { display: none; }
+    .side .tab { justify-content: center; padding: 0; font-size: 12px; }
+    .side-account { flex-direction: column; }
+  }
+  @media (max-width: 1024px) {
+    .topbar { padding: 16px 16px 0; }
+    .notice, .statusbar { margin-left: 16px; margin-right: 16px; }
+    main { padding: 12px 16px 16px; }
+  }
 </style>
 </head>
 <body>
 
-<div class="topbar">
-  <div class="brand">
-    <div class="mark">
-      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"
-           stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
-        <path d="M3 14l4.5-4.5L12 14l3-3 6 6"></path>
-        <circle cx="8.5" cy="8.5" r="1.2" fill="#fff" stroke="none"></circle>
-      </svg>
-    </div>
-    <div>
-      <h1>strm-scraper<span class="ver" id="appVer" hidden></span></h1>
-      <div class="sub" id="rootInfo">正在连接…</div>
-      <div class="sub fmts" id="fmtInfo"
-           title="这些格式放进媒体库就会被扫描，不用另外配置；strm 读里面记录的地址，本地视频直接读文件">
-        支持 strm · mp4 · mkv · avi · ts · m2ts · mov · wmv · flv · rmvb · webm · mpg
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <div class="mark">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="16" rx="2.5"></rect>
+          <path d="M3 14l4.5-4.5L12 14l3-3 6 6"></path>
+          <circle cx="8.5" cy="8.5" r="1.2" fill="#fff" stroke="none"></circle>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>strm-scraper<span class="ver" id="appVer" hidden></span></h1>
+        <div class="sub" id="rootInfo">正在连接…</div>
       </div>
     </div>
+
+    <div class="side-group">工作台</div>
+    <nav class="tabs" id="tabs">
+      <button class="tab active" data-tab="tasks">任务列表<span class="n" id="tabTaskCount"></span></button>
+      <button class="tab" data-tab="files">文件管理</button>
+      <button class="tab" data-tab="servers">媒体服务器</button>
+      <button class="tab" data-tab="automation">自动化<span class="n" id="tabAutoCount"></span></button>
+      <button class="tab" data-tab="logs">运行日志</button>
+      <button class="tab" data-tab="settings">设置</button>
+    </nav>
+
+    <div class="side-spacer"></div>
+
+    <div class="side-fmts" id="fmtInfo"
+         title="这些格式放进媒体库就会被扫描，不用另外配置；strm 读里面记录的地址，本地视频直接读文件">
+      支持 strm · mp4 · mkv · avi · ts · m2ts · mov · wmv · flv · rmvb · webm · mpg
+    </div>
+
+    <div class="side-theme">
+      <button id="btnTheme" class="ghost" title="切换深色 / 浅色外观">外观：浅色</button>
+    </div>
+
+    <div class="side-account">
+      <span class="avatar" id="accAvatar">A</span>
+      <span class="acc-name" id="accName">admin</span>
+      <button id="btnAccount" class="ghost" title="修改登录账号">账号</button>
+      <button id="btnLogoutTop" class="ghost">退出</button>
+    </div>
+  </aside>
+
+  <div class="main">
+<header class="topbar">
+  <div class="page-head">
+    <h2 id="pageTitle">任务列表</h2>
+    <p id="pageSub">整库任务与进度</p>
   </div>
 
   <div class="taskbar">
@@ -1379,12 +1652,8 @@
     <!-- 运行中的过程控制：没在跑时禁用 -->
     <button id="btnPause" class="ghost" disabled title="暂停当前任务">暂停</button>
     <button id="btnCancel" class="danger" disabled title="停止当前任务，已完成的产物保留">取消任务</button>
-    <span class="sep"></span>
-    <!-- 三级操作：账号入口，弱化为幽灵按钮 -->
-    <button id="btnAccount" class="ghost" title="修改登录账号">账号</button>
-    <button id="btnLogoutTop" class="ghost">退出</button>
   </div>
-</div>
+</header>
 
 <div class="notice" id="pwNotice" hidden>
   <span>当前还是默认密码 <b>admin</b>，谁都能打开这个控制台，建议立刻改掉。</span>
@@ -1406,15 +1675,6 @@
     <span>用时<b id="cElapsed">—</b></span>
   </div>
 </div>
-
-<nav class="tabs" id="tabs">
-  <button class="tab active" data-tab="tasks">任务列表<span class="n" id="tabTaskCount"></span></button>
-  <button class="tab" data-tab="files">文件管理</button>
-  <button class="tab" data-tab="servers">媒体服务器</button>
-  <button class="tab" data-tab="automation">自动化<span class="n" id="tabAutoCount"></span></button>
-  <button class="tab" data-tab="logs">运行日志</button>
-  <button class="tab" data-tab="settings">设置</button>
-</nav>
 
 <main>
   <!-- 任务列表 -->
@@ -1819,6 +2079,8 @@
     </div>
   </section>
 </main>
+  </div>
+</div>
 
 <div class="toast" id="toast"></div>
 
@@ -2451,6 +2713,11 @@ function switchTab(name) {
     t.classList.toggle('active', t.dataset.tab === name));
   document.querySelectorAll('.pane').forEach(p =>
     p.classList.toggle('active', p.dataset.pane === name));
+  // 页面标题栏跟着当前页走
+  const meta = PAGE_TITLES[name] || ['', ''];
+  const pt = $('pageTitle'), ps = $('pageSub');
+  if (pt) pt.textContent = meta[0];
+  if (ps) ps.textContent = meta[1];
   // 主按钮跟着当前页面走：任务列表页「开始任务」是全局主动作（实心）；
   // 到了文件管理 / 设置这些自带主操作的页面，它降成描边，保证一屏只有一个实心按钮
   const startBtn = $('btnStart');
@@ -5326,7 +5593,10 @@ async function loadAccount() {
   $('btnAccount').hidden = !enabled;
   $('btnLogoutTop').hidden = !enabled;
   $('btnLogout').hidden = !enabled;
-  $('btnAccount').textContent = '账号 · ' + account.username;
+  $('btnAccount').textContent = '账号';
+  const accName = $('accName'), accAvatar = $('accAvatar');
+  if (accName) accName.textContent = enabled ? account.username : '未启用登录';
+  if (accAvatar) accAvatar.textContent = (enabled ? account.username : '?').slice(0, 1).toUpperCase();
   $('pwNotice').hidden = !(enabled && account.default_password);
   $('accUser').value = enabled ? account.username : '';
   $('setAccHint').textContent = enabled
@@ -6116,6 +6386,31 @@ new MutationObserver(list => {
   hintPending = true;
   requestAnimationFrame(() => { hintPending = false; applyBtnHints(); });
 }).observe(document.body, { childList: true, subtree: true });
+
+/* ---------- 页面标题：标题栏左侧的标题与一句话说明 ---------- */
+const PAGE_TITLES = {
+  tasks: ['任务列表', '整库任务与进度；失败项可一键重试'],
+  files: ['文件管理', '按目录浏览媒体库，勾选后刮削 / 重刮 / 补文件夹海报'],
+  servers: ['媒体服务器', 'Emby / Jellyfin 连接与媒体库刷新'],
+  automation: ['自动化', '定时与实时监听任务，到点只跑监控范围内的视频'],
+  logs: ['运行日志', '排查问题先看这里'],
+  settings: ['设置', '配置写回配置文件，保存后立即生效'],
+};
+
+/* ---------- 外观：浅色默认，深色可切换，选择记在本地 ---------- */
+const THEME_KEY = 'strm-scraper.theme';
+function applyTheme(mode) {
+  const m = mode === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = m;
+  const btn = $('btnTheme');
+  if (btn) btn.textContent = m === 'dark' ? '外观：深色' : '外观：浅色';
+}
+applyTheme((() => { try { return localStorage.getItem(THEME_KEY); } catch (e) { return null; } })() || 'light');
+$('btnTheme').addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  applyTheme(next);
+  try { localStorage.setItem(THEME_KEY, next); } catch (e) {}
+});
 
 paintSortSeg('taskSort', S.taskSort);
 paintSortSeg('fileSort', S.files.sort);

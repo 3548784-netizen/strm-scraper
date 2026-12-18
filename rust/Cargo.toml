@@ -1,0 +1,46 @@
+[package]
+name = "strm-scraper-rs"
+version = "2.0.0-dev"
+edition = "2021"
+description = "strm-scraper Rust 移植版：为 115 / LitePan 生成的 strm 补海报、背景图和 NFO"
+license = "MIT"
+
+[[bin]]
+name = "strm-scraper-rs"
+path = "src/main.rs"
+
+[lib]
+name = "strm_scraper_rs"
+path = "src/lib.rs"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+rusqlite = { version = "0.32", features = ["bundled", "functions"] }
+pbkdf2 = "0.12"
+hmac = "0.12"
+sha2 = "0.10"
+sha1 = "0.10"
+subtle = "2"
+base64 = "0.22"
+rand = "0.8"
+regex = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+once_cell = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+encoding_rs = "0.8"
+ab_glyph = "0.2"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+notify = "8"
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+
+# 加密哈希在 debug 下也要能跑得动（测试 PBKDF2 20 万轮）
+[profile.dev.package."*"]
+opt-level = 2

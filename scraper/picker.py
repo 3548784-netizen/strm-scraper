@@ -56,7 +56,7 @@ def clock(seconds: float) -> str:
 class SourceGate:
     """同一来源同时最多几路 ffmpeg；连续失败就自动降到单路串行。
 
-    本地文件 / 宽松的源保持 3 路小并发，12 张候选帧齐头并进；私有直链这类
+    本地文件 / 宽松的源保持 3 路小并发，候选帧齐头并进；私有直链这类
     按「瞬时连接数」掐人的源，第一批 403 之后立刻降到 1 路并留一点间隔，
     后面排队和重试的请求才不会继续把整批都撞掉。冷却过后连续成功再回升。
     """
@@ -155,7 +155,7 @@ class FramePicker:
 
     # ---------- 对外接口 ----------
 
-    def plan(self, target: Target, count: int = 12) -> dict:
+    def plan(self, target: Target, count: int = 8) -> dict:
         """读时长并给出候选时间点，网页打开选帧面板时调一次。
 
         探测结果缓存 10 分钟：同一个文件反复开关面板不该每次都让 ffprobe
@@ -201,7 +201,7 @@ class FramePicker:
 
             url = probe.resolve_source(source)
             # 全局槽位之外再按来源限一道：被源站掐过之后自动降到单路串行，
-            # 不然 12 张候选帧会一齐撞上去，整批 403 全变空白格
+            # 不然一批候选帧会一齐撞上去，整批 403 全变空白格
             key = SourceGate.host(url)
             if not self._gate.acquire(key, abort):
                 raise frames.CaptureAborted("请求已取消")

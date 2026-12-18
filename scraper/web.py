@@ -2271,7 +2271,7 @@ def create_app(cfg: Config, store: StateStore, runner: Runner,
         return (x, y, min(w, 1 - x), min(h, 1 - y))
 
     @app.get("/api/frames/plan")
-    def frames_plan(path: str = Query(""), count: int = Query(12, ge=4, le=24)):
+    def frames_plan(path: str = Query(""), count: int = Query(8, ge=4, le=24)):
         """读时长、给出候选时间点，顺便把已有海报和手选记录带上。"""
         source = _pickable(path)
         target = build_target(source)

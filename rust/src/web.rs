@@ -991,7 +991,7 @@ async fn frames_plan(
     };
     let path = params.get("path").cloned().unwrap_or_default();
     let count: i64 = match params.get("count") {
-        None => 12,
+        None => 8,
         Some(raw) => match raw.trim().parse::<i64>() {
             Ok(value) => value,
             Err(_) => return detail(422, "count 需在 4 到 24 之间"),

@@ -354,8 +354,8 @@ def main() -> int:
             check("切回海报 2:3 后取景框恢复",
                   pg.inner_text("#btnPickApply").strip() == "确定裁切"
                   and not pg.evaluate("document.getElementById('pickBox').hidden"))
-            check("胶片条时间点入口仍在且数量随宽度增多",
-                  pg.locator("#pickStrip figure").count() >= 10,
+            check("胶片条时间点入口仍在（默认 8 个候选）",
+                  pg.locator("#pickStrip figure").count() == 8,
                   str(pg.locator("#pickStrip figure").count()))
             # 全屏工作区仍留 8px 遮罩热区，原来的「点外部关闭」入口不能丢
             pg.mouse.click(6, 6)

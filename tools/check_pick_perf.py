@@ -259,7 +259,7 @@ async def ui_checks(base: str) -> None:
     media = find_media(base)
     if not media:
         raise RuntimeError("找不到能抽帧的 .strm，先确认 devserver 的媒体库正常")
-    plan = api_get(base, "/api/frames/plan?count=12&path="
+    plan = api_get(base, "/api/frames/plan?count=8&path="
                    + urllib.parse.quote(media))
     cands = plan.get("candidates") or []
     if len(cands) < 4:
@@ -323,7 +323,8 @@ async def ui_checks(base: str) -> None:
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel="msedge", headless=True)
-        page = await browser.new_page(viewport={"width": 1440, "height": 900})
+        # 窄一点的视口：8 张缩略图一屏放不下，才能验证「先抓可视区、滚动再补」
+        page = await browser.new_page(viewport={"width": 820, "height": 700})
         errors: list[str] = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("requestfailed", lambda r: stats.__setitem__(
@@ -333,31 +334,61 @@ async def ui_checks(base: str) -> None:
         await page.goto(base, wait_until="domcontentloaded", timeout=30000)
         await page.wait_for_timeout(900)
 
-        print("\n---------- 5. 候选帧并发加载 / 不再等主帧 ----------")
+        print("\n---------- 5. 候选帧并发加载 / 懒加载 / 不再等主帧 ----------")
         t0 = time.monotonic()
         await page.evaluate("p => openPicker(p)", media)
+        try:
+            # 首批：只等可视区那几格抓完（队列清空、没有在飞的请求）
+            await page.wait_for_function(
+                """() => typeof stripState !== 'undefined'
+                  && document.querySelectorAll('#pickStrip figure').length === 8
+                  && stripState.queue.length === 0 && stripState.active === 0
+                  && document.querySelectorAll('#pickStrip figure:not(.pending)').length > 0""",
+                timeout=20000)
+        except Exception as exc:
+            print(f"  提示：等首屏缩略图超时 {str(exc)[:120]}")
+        elapsed = time.monotonic() - t0
+        await page.wait_for_timeout(300)
+        first_screen = len(stats["thumb_urls"])
+        first_times = {urllib.parse.parse_qs(urllib.parse.urlparse(u).query).get("t", [""])[0]
+                       for u in stats["thumb_urls"]}
+        pending_after_first = await page.locator("#pickStrip figure.pending").count()
+        check("默认候选缩略图是 8 张（布局里 8 格）",
+              await page.locator("#pickStrip figure").count() == 8)
+        # stats 里还含偶发/持续 504 的自动重试请求，按不同时间点个数算实际抓了几格
+        check("首屏只加载可视区缩略图（懒加载生效）",
+              3 <= len(first_times) < 8 and pending_after_first >= 1,
+              f"首批时间点={len(first_times)} 请求={first_screen} 仍占位={pending_after_first}")
+        check("首批缩略图都带 fast=1 和标签页 sid",
+              first_screen >= 3 and all("fast=1" in u and "sid=" in u
+                                         for u in stats["thumb_urls"]),
+              f"count={first_screen}")
+        check("缩略图确实是并发补的（峰值 ≥2）", stats["thumb_peak"] >= 2,
+              f"peak={stats['thumb_peak']}")
+        check("首屏可视缩略图明显快于逐张串行往返", elapsed < 2.4,
+              f"{elapsed:.2f}s")
+        check("缩略图不用等主帧回来才开工",
+              0 <= stats["thumb_first_at"] - stats["main_first_at"] < 0.35,
+              f"Δ={stats['thumb_first_at'] - stats['main_first_at']:.3f}s")
+
+        print("\n---------- 5b. 横向滚动后补齐剩余缩略图 ----------")
+        await page.evaluate("""() => {
+          const box = document.getElementById('pickStrip');
+          box.scrollLeft = box.scrollWidth;
+        }""")
         try:
             await page.wait_for_function(
                 "() => document.querySelectorAll('#pickStrip figure.pending').length === 0",
                 timeout=20000)
         except Exception as exc:
-            print(f"  提示：等候选帧超时 {str(exc)[:80]}")
-        elapsed = time.monotonic() - t0
-        total_thumbs = len(stats["thumb_urls"])
-        check("12 个候选帧都带 fast=1",
-              total_thumbs >= 12 - 2 and all("fast=1" in u for u in stats["thumb_urls"]),
-              f"count={total_thumbs}")
-        check("请求带标签页 sid，多窗口不会互相取消",
-              bool(stats["main_urls"])
-              and all("sid=" in u for u in stats["main_urls"] + stats["thumb_urls"]),
-              f"main={len(stats['main_urls'])}")
-        check("缩略图确实是并发补的（峰值 ≥2）", stats["thumb_peak"] >= 2,
-              f"peak={stats['thumb_peak']}")
-        check("整条胶片条加载明显快于 12 次串行往返", elapsed < 2.4,
-              f"{elapsed:.2f}s（串行基线约 2.6s+）")
-        check("缩略图不用等主帧回来才开工",
-              0 <= stats["thumb_first_at"] - stats["main_first_at"] < 0.35,
-              f"Δ={stats['thumb_first_at'] - stats['main_first_at']:.3f}s")
+            print(f"  提示：等滚动后补齐超时 {str(exc)[:120]}")
+        all_times = {urllib.parse.parse_qs(urllib.parse.urlparse(u).query).get("t", [""])[0]
+                     for u in stats["thumb_urls"]}
+        check("滚到底后 8 个时间点的缩略图都请求过",
+              len(all_times) == 8 and all("fast=1" in u for u in stats["thumb_urls"]),
+              f"distinct={len(all_times)} total={len(stats['thumb_urls'])}")
+        check("滚动补齐后没有格子还停在占位状态",
+              await page.locator("#pickStrip figure.pending").count() == 0)
         check("加载过程没有 JS 异常", not errors, "; ".join(errors[:2]))
 
         print("\n---------- 6. 偶发失败自动补回 / 持续失败可点重试 ----------")

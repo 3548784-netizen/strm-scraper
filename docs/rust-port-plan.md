@@ -351,3 +351,14 @@
 - 遗留：`sha-7f3a7ca-rs`、`sha-26d56f8-rs` 两个坏标签仍在 Docker Hub / GHCR（无 API 凭据未删），建议在仓库页面手动删除；`latest-rs` 与之后的标签均为修复版。
 
 发布 v2.0.0：`rust/Cargo.toml` 与 `Cargo.lock` 版本 2.0.0-dev → 2.0.0；README「Rust 版镜像（可选）」、`docs/DEPLOY.md` 第 9 节、`docs/dockerhub.md` 补使用说明；打附注标签 `v2.0.0-rs` 推送，`docker-rust.yml` 产出 `v2.0.0-rs`，`docker.yml` 经任务级 `if` 跳过。
+
+## 十七、v2.0.1：选帧 8 张候选 + 缩略图按可视区懒加载
+
+飞牛实测（12-18，生产容器 v2.0.0-rs，真实 115 直链）：打开选帧面板冷启动时 `plan` 1.6 秒、主帧 1.4 秒，12 张 260px 缩略图 3 路并发要 16.4 秒（每张 1.2–2.3 秒，由源站单帧响应决定）；放宽网盘并发到 4 路反而触发限流更慢（18.5 秒），给 ffmpeg 加 `-noaccurate_seek` / `-skip_frame nokey` 无提升。缓存放宽后同文件 6 小时内重开全部 8ms。
+
+优化（1 + 2 组合）：
+
+- `static/index.html`：默认候选从 12 张减到 8 张（`PICK_COUNT = 8`，后端 Python/Rust 的 `/api/frames/plan` 默认 `count` 同步改为 8）；缩略图条改用 `IntersectionObserver`（root 为横向滚动的 `#pickStrip`，提前量 60px）按可视区懒加载，先抓屏幕上看得见的几格，滚到哪补到哪；3 路并发改由队列 `pumpStrip()` 驱动，`im.dataset.busy` 防止滚动重复入队，失败格仍点击重试、重试也走队列；换文件 / 关面板 `resetStrip()` 断开观察并作废队列（整批替换状态对象，旧请求回调不干扰新一批）。
+- 不动后端抓帧、限流与缓存逻辑；Python 与 Rust 共用同一份前端，两版一致生效。
+- 验收：`tools/check_pick_perf.py` 更新为 8 张候选 + 窄视口验证懒加载（首批只抓可视区、滚到底补齐 8 个时间点、失败重试与取消逻辑保持），全量 **39 项通过**；`tools/check_pick_layout.py` 更新候选数断言，**175 项通过**；`tools/check_rust_phase2_picker.py` **74 项通过**；`cargo test --lib` **125 项通过**。
+- 发布：`rust/Cargo.toml` / `Cargo.lock` 版本 2.0.1，打附注标签 `v2.0.1-rs` 触发 Rust 镜像构建，飞牛正式容器由 `v2.0.0-rs` 切到 `v2.0.1-rs`（配置、状态库、挂载与环境变量不变）。

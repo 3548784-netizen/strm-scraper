@@ -1,6 +1,6 @@
 [package]
 name = "strm-scraper-rs"
-version = "2.0.0"
+version = "2.0.1"
 edition = "2021"
 description = "strm-scraper Rust 移植版：为 115 / LitePan 生成的 strm 补海报、背景图和 NFO"
 license = "MIT"

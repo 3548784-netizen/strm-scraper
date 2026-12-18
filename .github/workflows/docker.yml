@@ -5,6 +5,8 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+    # Rust 版发版标签形如 v2.0.0-rs，只触发 docker-rust.yml，不要打成 Python 镜像
+    tags-ignore: ["*-rs"]
   workflow_dispatch:
 
 env:

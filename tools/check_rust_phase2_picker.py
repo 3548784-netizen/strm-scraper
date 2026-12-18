@@ -140,9 +140,14 @@ def build_logging_fakes(bindir: Path, jpeg_bytes: bytes, log_path: Path) -> tupl
     probe_c = bindir / "ffprobe_fake.c"
     probe_c.write_text(
         "#include <stdio.h>\n"
-        "int main(void) {\n"
+        "int main(int argc, char **argv) {\n"
         f'    FILE *lg = fopen("{log_c}", "a");\n'
-        '    if (lg) { fputs("ffprobe\\n", lg); fclose(lg); }\n'
+        "    if (lg) {\n"
+        '        fputs("ffprobe", lg);\n'
+        "        for (int i = 1; i < argc; i++) { fputc(' ', lg); fputs(argv[i], lg); }\n"
+        "        fputc('\\n', lg);\n"
+        "        fclose(lg);\n"
+        "    }\n"
         f'    fputs("{probe_json_c}", stdout);\n'
         "    return 0;\n"
         "}\n",
@@ -206,7 +211,10 @@ def py_crop_name(frame: Path, crop) -> str:
 def read_log(log_path: Path) -> list[str]:
     if not log_path.is_file():
         return []
-    return [line for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines() if line]
+    lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    # 启动时的环境日志会跑一次 `ffmpeg -version` / `ffprobe -version`（与 Python 版一致），
+    # 那是版本探测，不算选帧/探测调用
+    return [line for line in lines if line and not line.endswith("-version")]
 
 
 def count_lines(log_path: Path, prefix: str) -> int:

@@ -1,0 +1,94 @@
+name: 构建镜像（Rust）
+
+# Rust 版镜像与 Python 版并行发布：
+# - Python 版仍用 latest / vX.Y.Z 等原有标签（docker.yml）
+# - 本工作流只打带 -rs 后缀的标签（latest-rs / sha-<短哈希>-rs），
+#   不覆盖现有镜像；发版时打的 git 标签本身就叫 vX.Y.Z-rs（见 docker.yml 的 tags-ignore）
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  HUB_REPO: strm-scraper
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      # arm64 运行阶段要跑 apt-get（编译阶段是交叉编译，不走模拟），
+      # buildx 里没有 binfmt 的话 arm64 的 RUN 会报 exec format error
+      - name: 准备跨架构模拟
+        uses: docker/setup-qemu-action@v3
+
+      - name: 准备构建器
+        uses: docker/setup-buildx-action@v3
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 登录 Docker Hub
+        id: hub
+        continue-on-error: true
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: 生成 GHCR 标签
+        id: ghcr
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}
+          tags: |
+            type=raw,value=latest-rs,enable={{is_default_branch}}
+            type=ref,event=tag
+            type=sha,format=short,suffix=-rs
+
+      - name: 生成 Docker Hub 标签
+        id: hubmeta
+        if: steps.hub.outcome == 'success'
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ secrets.DOCKERHUB_USERNAME }}/${{ env.HUB_REPO }}
+          tags: |
+            type=raw,value=latest-rs,enable={{is_default_branch}}
+            type=ref,event=tag
+            type=sha,format=short,suffix=-rs
+
+      - name: 构建并推送到 GHCR
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile.rust
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.ghcr.outputs.tags }}
+          labels: ${{ steps.ghcr.outputs.labels }}
+          cache-from: type=gha,scope=rust
+          cache-to: type=gha,mode=max,scope=rust
+
+      # 复用上面的 gha 缓存，换套标签再推 Docker Hub
+      - name: 构建并推送到 Docker Hub
+        if: steps.hub.outcome == 'success'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile.rust
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.hubmeta.outputs.tags }}
+          labels: ${{ steps.hubmeta.outputs.labels }}
+          cache-from: type=gha,scope=rust

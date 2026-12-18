@@ -9,3 +9,5 @@ config
 *.log
 docs
 *.md
+rust/target
+rust/.cargo

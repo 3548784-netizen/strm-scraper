@@ -1,0 +1,83 @@
+# syntax=docker/dockerfile:1
+# Rust 版（strm-scraper-rs）镜像：多阶段构建，支持 linux/amd64 与 linux/arm64。
+#
+# 编译阶段固定在构建机架构（$BUILDPLATFORM）上跑：arm64 用交叉工具链编，
+# 不在 QEMU 里慢慢编 Rust；运行阶段才是目标架构，只有装包这一步走模拟。
+
+FROM --platform=$BUILDPLATFORM rust:1-bookworm AS builder
+
+ARG TARGETARCH
+
+# 交叉编译 arm64 需要 aarch64 的 gcc 与 glibc；x86_64 用镜像自带的 gcc
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends gcc libc6-dev; \
+    if [ "$TARGETARCH" = "arm64" ]; then \
+        apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross; \
+        rustup target add aarch64-unknown-linux-gnu; \
+        printf '[target.aarch64-unknown-linux-gnu]\nlinker = "aarch64-linux-gnu-gcc"\n' \
+            >> /usr/local/cargo/config.toml; \
+    fi; \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+
+# 先只编依赖（拿空的占位源码骗 cargo 编一遍），源码改动时不用重编整棵依赖树
+COPY rust/Cargo.toml rust/Cargo.lock ./
+RUN set -eux; \
+    mkdir -p src; \
+    printf 'pub fn _placeholder() {}\n' > src/lib.rs; \
+    printf 'fn main() {}\n' > src/main.rs; \
+    case "$TARGETARCH" in \
+        arm64) cargo build --release --target aarch64-unknown-linux-gnu ;; \
+        amd64) cargo build --release --target x86_64-unknown-linux-gnu ;; \
+        *) echo "不支持的架构：$TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    rm -rf src \
+        target/*/release/deps/*strm_scraper_rs* \
+        target/*/release/.fingerprint/strm-scraper-rs-* \
+        target/*/release/strm-scraper-rs \
+        target/*/release/strm-scraper-rs.d
+
+COPY rust/src ./src
+RUN set -eux; \
+    case "$TARGETARCH" in \
+        arm64) \
+            cargo build --release --target aarch64-unknown-linux-gnu; \
+            cp target/aarch64-unknown-linux-gnu/release/strm-scraper-rs /out-bin ;; \
+        amd64) \
+            cargo build --release --target x86_64-unknown-linux-gnu; \
+            cp target/x86_64-unknown-linux-gnu/release/strm-scraper-rs /out-bin ;; \
+    esac
+
+# 运行阶段：和 Python 版镜像一样装 ffmpeg、时区、证书与文泉驿字体
+FROM debian:bookworm-slim
+
+ENV TZ=Asia/Shanghai \
+    WS_STATIC_DIR=/app/static
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ffmpeg tzdata ca-certificates curl fonts-wqy-microhei \
+    && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime \
+    && echo $TZ > /etc/timezone \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY --from=builder /out-bin /app/strm-scraper-rs
+COPY static ./static
+COPY config.example.yaml ./
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh /app/strm-scraper-rs
+
+# /media 放媒体目录（只读挂载也能用，只要产物目录可写）
+# /config 存配置和状态库，必须持久化，否则重启会丢失进度
+VOLUME ["/config"]
+EXPOSE 6666
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:6666/api/health || exit 1
+
+ENTRYPOINT ["/entrypoint.sh"]
+CMD ["/app/strm-scraper-rs"]

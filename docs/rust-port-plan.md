@@ -300,3 +300,31 @@
 - 回归：phase1（50）、phase2（70）、picker（74）、thumbs（47）、folderart（74）、mediaserver（67）、automation（92）、phase3_settings（80）全部通过。
 
 阶段三全部收口。剩余未移植项：无网页命令行模式（`--full` / `--once` / `--scan-only` / `--doctor`，当前仅解析参数并记一条警告）。
+
+## 十五、阶段四首批：命令行模式、Rust 镜像与 CI、双跑比对落地记录
+
+按阶段四顺序推进：先把代码侧不依赖飞牛的三块做完，再做飞牛实网验证与 `v2.0.0` 发布。
+
+- `rust/src/main.rs`：
+  - 参数解析补全：`--full` / `--once` / `--scan-only` / `--doctor` 从「忽略并告警」改为真实行为（帮助文案同步）；`--no-web`、`-c/--config`、`--log-level` 保持原样。
+  - 启动环境日志 `log_environment`（对齐 Python `main.py`）：`Rust {版本} / {os}-{arch}`、`ffmpeg` / `ffprobe` 路径与 `-version` 首行（最多 70 字，空则「版本未知」，执行超时 10 秒并落在临时目录以免污染工作目录）、`图片规格：…`、`日志文件：…`。
+  - `--doctor` 自检：标题分隔线、`Rust：…` 行、ffmpeg/ffprobe（失败计问题）、海报/背景规格与比例校验、扫描目录存在性与可刮削文件计数、状态库可写与统计（`已有记录 N（成功 ok+skipped / 失败 failed）`）、日志文件（未写文件时告警）、`host_map` 地址改道提示、登录账号（关闭时告警 / 默认密码告警 / 账号文件不可用计问题）、媒体服务器（未配置提示、未启用提示、强制连通性测试 OK/失败、未配 `path_map` 告警；阻塞测试放在 `spawn_blocking` 里，避免 reqwest 内部运行时在 async 上下文里销毁 panic）、结尾 `自检完成，全部正常` 或 `自检完成，发现 N 个问题，见上面 ERROR` + 退出码 1；自检不改动库里 `running` 记录。
+  - `--scan-only`：按 `--full` 或 `decide_full`（`full→全量 / incremental→增量 / auto→first_run_done 非 1 / 其它→增量`）启动一轮，`wait_idle` 期间 Ctrl+C 会先 `runner.stop()` 再收尾，跑完退出、不启动网页、不写 `first_run_done`。行为与 Python `main.py` 一致（Python 的 `--scan-only` 实际也走 `runner.start(full=full)` 完整一轮）。
+  - `--once`：`auto_start = full || once || (autostart && mode != manual)`，按 `--full` 或 `decide_full` 启动，`wait_idle` 后写 `first_run_done=1` 并退出；`--full` 只自动开跑、不退出。
+  - 自动开始且常驻时（`--full` 或 `autostart`）用后台任务等首轮空闲后写 `first_run_done=1` 并记 `首轮完成，之后按增量模式运行`（补齐 Python 版 `mark_first_run` 线程的语义）；`--no-web` 与网页模式统一通过 `log_scheduler_state` 输出「自动化已启用 N 条任务 / 自动化未启用任何任务」。
+- 镜像与 CI：
+  - 新增 `Dockerfile.rust`：`rust:1-bookworm` 构建阶段固定在 `$BUILDPLATFORM`，arm64 用 `gcc-aarch64-linux-gnu` 交叉编译（不在 QEMU 里编 Rust）；先编一层空源码缓存依赖，删掉本包产物后再编 `src`；运行阶段 `debian:bookworm-slim` + `ffmpeg` / `tzdata` / `ca-certificates` / `curl` / `fonts-wqy-microhei`，复用 `entrypoint.sh` / `static/` / `config.example.yaml`，`HEALTHCHECK` 走 `curl /api/health`，默认 `CMD ["/app/strm-scraper-rs"]`，设置 `WS_STATIC_DIR=/app/static`。
+  - 新增 `.github/workflows/docker-rust.yml`：与 Python 版并行构建推送，标签只带 `-rs` 后缀（`latest-rs`、`sha-<短哈希>-rs`，发版 git 标签本身形如 `v2.0.0-rs` 直接作镜像标签），gha 缓存分 `scope=rust`；`docker.yml` 增加 `tags-ignore: ["*-rs"]`，避免 Rust 发版标签触发 Python 镜像。
+  - `.dockerignore` 增加 `rust/target`、`rust/.cargo`。
+- 双跑比对：新增 `tools/check_rust_dualrun.py`（51 项）：同一确定夹具（固定文件/目录 mtime、5 个 strm、状态 ok/failed/skipped/pending、一条直链台账）分别起 Python 版与 Rust 版，比对 21 个只读请求的响应（`health / status / config / settings / files ×5 / items ×3 / items/groups / items/tree ×2 / links / links/list ×3 / automation / servers`，归一化工作目录、端口、易变时间字段与产物字节数），再各触发一次单条立即刮削对比任务记录（`status` / `attempts` / `artifacts` 槽位等）与产物（文件名、图片尺寸格式、NFO 文本忽略 dateadded），刮完再比 `files` 与 `items/groups`。
+  - 已知差异（脚本内显式核对而非隐藏）：`/api/links/list?limit=0` 等 FastAPI Query 约束的 422 响应体，Python 为结构化 `detail` 数组，Rust 为中文文案字符串（前端 toast 对字符串更友好）；两边状态码一致、详情非空。
+- 测试修正：`tools/check_rust_phase2_picker.py` 的伪 ffprobe 改为记录命令行参数，`read_log` 过滤启动时的 `-version` 版本探测，不再把环境日志的版本检查算成选帧/探测调用。
+
+验证方式：
+
+- `cargo test --lib`：125 项通过；`cargo build` 无警告。
+- `python tools/check_rust_phase4_cli.py`：75 项通过（参数解析 / 环境日志 / `--doctor` 正常与问题场景 / `--scan-only` / `--once` / `--full` 带网页写首轮标记 / `--no-web` 常驻且不监听端口）。
+- `python tools/check_rust_dualrun.py`：51 项通过。
+- 回归：phase1（50）、phase2（70）、picker（74）、thumbs（47）、folderart（74）、mediaserver（67）、automation（92）、phase3_settings（80）、phase3_files_logs（160）全部通过。
+
+阶段四剩余：推送 main 验证 Rust 镜像构建（`latest-rs` / `sha-…-rs`）、飞牛实网验证（115 真实直链、Emby 刷新、暂停/取消、选帧断连）、打 `v2.0.0-rs` 标签发布。

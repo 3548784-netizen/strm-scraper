@@ -36,11 +36,19 @@ RUN set -eux; \
     rm -rf src \
         target/*/release/deps/*strm_scraper_rs* \
         target/*/release/.fingerprint/strm-scraper-rs-* \
+        target/*/release/build/strm-scraper-rs* \
         target/*/release/strm-scraper-rs \
-        target/*/release/strm-scraper-rs.d
+        target/*/release/strm-scraper-rs.d \
+        target/*/release/libstrm_scraper_rs.*
 
+# 注意：上面清理本包产物时，除了旧布局的 deps/ 与 .fingerprint/，还必须删
+# `release/build/<包名>` —— Cargo 1.100+（rust:1-bookworm 现在的稳定版）把本包
+# 的产物和指纹挪到了 build/<包名>/<哈希>/{out,fingerprint}，只删旧路径的话占位
+# 指纹还在、而 COPY 进来的源码 mtime 又比占位构建旧，cargo 会当成“最新”直接跳过
+# 编译，把空壳占位二进制打进镜像（曾导致 latest-rs 启动后什么也不干）。
 COPY rust/src ./src
 RUN set -eux; \
+    find src -type f -exec touch {} +; \
     case "$TARGETARCH" in \
         arm64) \
             cargo build --release --target aarch64-unknown-linux-gnu; \
@@ -48,7 +56,12 @@ RUN set -eux; \
         amd64) \
             cargo build --release --target x86_64-unknown-linux-gnu; \
             cp target/x86_64-unknown-linux-gnu/release/strm-scraper-rs /out-bin ;; \
-    esac
+    esac; \
+    size=$(stat -c %s /out-bin); \
+    if [ "$size" -lt 1048576 ]; then \
+        echo "构建产物只有 ${size} 字节，疑似占位二进制未重新编译" >&2; exit 1; \
+    fi; \
+    echo "strm-scraper-rs 构建完成：${size} 字节"
 
 # 运行阶段：和 Python 版镜像一样装 ffmpeg、时区、证书与文泉驿字体
 FROM debian:bookworm-slim

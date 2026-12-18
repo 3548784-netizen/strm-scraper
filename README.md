@@ -118,6 +118,17 @@ ghcr.io/3548784-netizen/strm-scraper:latest              # GitHub 容器仓库
 
 想钉死版本可以用 `v*` 标签：推一个 `v1.2.0` 这样的 git tag，流水线会额外产出同名镜像标签，`3548784/strm-scraper:v1.2.0` 永远指向发布那一刻的代码。
 
+**Rust 版镜像（可选）**：同一套功能的 Rust 重写版（`strm-scraper-rs`）以带 `-rs` 后缀的标签并行发布，不覆盖 Python 版的 `latest`：
+
+```
+3548784/strm-scraper:latest-rs       # 跟 main 同步
+3548784/strm-scraper:v2.0.0-rs       # 钉死版本
+```
+
+- 网页控制台、55 条 `/api` 路由、自动化调度、配置文件 / 状态库 / 日志格式都与 Python 版一致，可以直接沿用现有的 `/config` 与媒体库；切换只是把 compose 里的镜像换成 `latest-rs`（回退换回 `latest`）。
+- 额外提供命令行模式：`--full`、`--once`、`--scan-only`、`--doctor`、`--no-web`，例如 `docker compose run --rm strm-scraper /app/strm-scraper-rs --doctor`。
+- 已在飞牛 NAS 实网验证（与 Python 版并行、旧 `/config` 副本）：115 真实直链探测与海报 / 背景图 / NFO 生成、手工选帧与请求断连接管、暂停 / 继续 / 取消（中断探测并退回待处理）、Emby 刷新链路、新建 / 既有自动化任务加载。
+
 ### 方式一：拉现成镜像（推荐）
 
 建个目录放配置，把下面内容存成 `docker-compose.yml`：

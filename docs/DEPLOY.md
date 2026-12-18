@@ -215,6 +215,30 @@ docker exec strm-scraper python -m scraper.main --doctor
 
 不过 compose 涉及构建，命令行更省事。
 
+## 9. Rust 版镜像（可选）
+
+Rust 重写版（`strm-scraper-rs`）用带 `-rs` 后缀的标签并行发布，不影响上面的 Python 版 `latest`：
+
+```
+3548784/strm-scraper:latest-rs                    # 跟 main 同步
+3548784/strm-scraper:v2.0.0-rs                    # 钉死版本
+ghcr.io/3548784-netizen/strm-scraper:latest-rs    # GHCR 同步
+```
+
+用法和 Python 版完全一样：compose 里把 `image:` 换成 `latest-rs`（或 `v2.0.0-rs`）重建容器即可，现有的 `/config`（配置、`state.db`、账号）和媒体库直接沿用；想回退把标签换回 `latest` 就行。网页控制台、55 条 `/api` 路由、自动化调度、日志文件都和 Python 版一致。
+
+Rust 版额外多出命令行模式（不进网页也能跑，适合 cron 或排查）：
+
+```bash
+docker exec strm-scraper /app/strm-scraper-rs --doctor       # 自检：ffmpeg、目录、状态库、日志、登录、媒体服务器
+docker exec strm-scraper /app/strm-scraper-rs --scan-only    # 只扫描登记，不探测、不抓帧
+docker exec strm-scraper /app/strm-scraper-rs --once         # 跑一轮（按增量/全量规则）后退出
+docker exec strm-scraper /app/strm-scraper-rs --full         # 容器启动时强制全量重刮
+docker exec strm-scraper /app/strm-scraper-rs --no-web       # 常驻跑调度和监听，不监听 6666 端口
+```
+
+想试 Rust 版又不想动正式容器，可以在 compose 里另起一个服务，换一份配置目录和端口（例如 `6670:6666`），和 Python 版并行跑一段时间再切。
+
 ## 常见问题
 
 **忘记登录密码了**

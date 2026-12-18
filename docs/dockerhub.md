@@ -44,6 +44,8 @@ docker compose up -d
 
 镜像同时提供 `linux/amd64` 和 `linux/arm64` 两个架构：群晖、极空间、树莓派这些 arm64 的机器直接 `docker compose up -d` 就行，Docker 会自己挑对应架构，不用改 compose 里的镜像名。想钉死某一版，把 `latest` 换成 `v1.2.0` 这样的版本标签。
 
+同一套功能还有 Rust 重写版，用带 `-rs` 后缀的标签并行发布（不覆盖 `latest`）：`3548784/strm-scraper:latest-rs`、`3548784/strm-scraper:v2.0.0-rs`（GHCR 同步）。接口、配置、状态库、日志格式一致，现有 `/config` 和媒体库直接沿用；额外带 `--full` / `--once` / `--scan-only` / `--doctor` / `--no-web` 命令行模式。把 compose 里的镜像换成 `latest-rs` 即切换，换回 `latest` 即回退。
+
 浏览器打开 `http://NAS地址:6666`，用 `admin` / `admin` 登录（登录后可在「设置 → 账号」里改）。
 
 默认不会自动刮削：点「开始任务」才开始跑。想要到点自己扫，去「自动化」页建一条任务；想让新文件一落地就刮，把那条任务的「实时监听」勾上。

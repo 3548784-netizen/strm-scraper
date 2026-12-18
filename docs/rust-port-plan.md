@@ -314,7 +314,7 @@
   - 自动开始且常驻时（`--full` 或 `autostart`）用后台任务等首轮空闲后写 `first_run_done=1` 并记 `首轮完成，之后按增量模式运行`（补齐 Python 版 `mark_first_run` 线程的语义）；`--no-web` 与网页模式统一通过 `log_scheduler_state` 输出「自动化已启用 N 条任务 / 自动化未启用任何任务」。
 - 镜像与 CI：
   - 新增 `Dockerfile.rust`：`rust:1-bookworm` 构建阶段固定在 `$BUILDPLATFORM`，arm64 用 `gcc-aarch64-linux-gnu` 交叉编译（不在 QEMU 里编 Rust）；先编一层空源码缓存依赖，删掉本包产物后再编 `src`；运行阶段 `debian:bookworm-slim` + `ffmpeg` / `tzdata` / `ca-certificates` / `curl` / `fonts-wqy-microhei`，复用 `entrypoint.sh` / `static/` / `config.example.yaml`，`HEALTHCHECK` 走 `curl /api/health`，默认 `CMD ["/app/strm-scraper-rs"]`，设置 `WS_STATIC_DIR=/app/static`。
-  - 新增 `.github/workflows/docker-rust.yml`：与 Python 版并行构建推送，标签只带 `-rs` 后缀（`latest-rs`、`sha-<短哈希>-rs`，发版 git 标签本身形如 `v2.0.0-rs` 直接作镜像标签），gha 缓存分 `scope=rust`；`docker.yml` 增加 `tags-ignore: ["*-rs"]`，避免 Rust 发版标签触发 Python 镜像。
+  - 新增 `.github/workflows/docker-rust.yml`：与 Python 版并行构建推送，标签只带 `-rs` 后缀（`latest-rs`、`sha-<短哈希>-rs`，发版 git 标签本身形如 `v2.0.0-rs` 直接作镜像标签），gha 缓存分 `scope=rust`；`docker.yml` 在 build 任务加 `if: github.ref_type != 'tag' || !endsWith(github.ref_name, '-rs')`，Rust 发版标签不触发 Python 镜像（同一 push 事件同时写 `tags` 与 `tags-ignore` 会让工作流解析失败，已改掉）。
   - `.dockerignore` 增加 `rust/target`、`rust/.cargo`。
 - 双跑比对：新增 `tools/check_rust_dualrun.py`（51 项）：同一确定夹具（固定文件/目录 mtime、5 个 strm、状态 ok/failed/skipped/pending、一条直链台账）分别起 Python 版与 Rust 版，比对 21 个只读请求的响应（`health / status / config / settings / files ×5 / items ×3 / items/groups / items/tree ×2 / links / links/list ×3 / automation / servers`，归一化工作目录、端口、易变时间字段与产物字节数），再各触发一次单条立即刮削对比任务记录（`status` / `attempts` / `artifacts` 槽位等）与产物（文件名、图片尺寸格式、NFO 文本忽略 dateadded），刮完再比 `files` 与 `items/groups`。
   - 已知差异（脚本内显式核对而非隐藏）：`/api/links/list?limit=0` 等 FastAPI Query 约束的 422 响应体，Python 为结构化 `detail` 数组，Rust 为中文文案字符串（前端 toast 对字符串更友好）；两边状态码一致、详情非空。
@@ -328,3 +328,26 @@
 - 回归：phase1（50）、phase2（70）、picker（74）、thumbs（47）、folderart（74）、mediaserver（67）、automation（92）、phase3_settings（80）、phase3_files_logs（160）全部通过。
 
 阶段四剩余：推送 main 验证 Rust 镜像构建（`latest-rs` / `sha-…-rs`）、飞牛实网验证（115 真实直链、Emby 刷新、暂停/取消、选帧断连）、打 `v2.0.0-rs` 标签发布。
+
+## 十六、阶段四收尾：飞牛实网验证、Rust 镜像构建修复与 v2.0.0-rs 发布
+
+飞牛实网验证（fnos-cli，profile home，FN Connect 443；本机到 NAS 的 6666 / 6670 不通，验证脚本在容器内执行，报告经 paste.rs → ntfy 回传）：
+
+- 准备：拉 `3548784/strm-scraper:latest-rs`；把生产 `/vol2/1000/strm-scraper` 的 `config.yaml` / `state.db` / `auth.json` 复制到 `/vol2/1000/strm-scraper-rs-test` 作 `/config`（旧库副本，777 条记录，不动正式库）；从真实媒体库复制 5 个 strm 到 `/vol2/1000/strm-rs-media/case1..5/` 作 `/media`；容器环境沿用生产 `WS_LINKS__HOST_MAP__…=192.168.31.202:5211` 与 `TZ=Asia/Shanghai`，另加 `WS_SCAN__ROOTS=/media`、`WS_SCAN__MODE=manual`、`WS_SCAN__AUTOSTART=false`、`WS_WEB__PORT=6666`、`WS_WEB__AUTH__ENABLED=false`，宿主端口 6670→6666；正式 Python 容器（v1.3.0，6666）全程未动。
+- 结果：
+  - `--doctor` 退出码 0、全部正常（Rust 2.0.0 / linux-x86_64、ffmpeg/ffprobe 5.1.9、图片规格 1000×1500 / 1920×1080 / 1000×562、状态库 777 条可写、地址改道 1 条、emby 鉴权 media_browser 通过、未配 `path_map` 既有告警）；`/api/health` 正常，容器 HEALTHCHECK 为 healthy。
+  - 115 真实直链：增量任务扫描 3 个新 strm，15 秒内 3/3 成功，各生成 `-poster.jpg` / `-fanart.jpg` / `-thumb.jpg` / `.nfo`（海报 118–176 KB、背景 134–176 KB、缩略图 49–65 KB），条目 `status=ok / attempts=1`，直链台账 3 条 `state=fresh`、过期时间为 6 小时后，NFO 含 streamdetails。
+  - 单条重刮（`/api/files/scrape` force）：`single:true`，5.6 秒完成 `[单独完成] movie2`，attempts 变为 2。
+  - 选帧：`/api/frames/plan` 返回 6 个候选、时长与宽高；`/api/frames/frame` 返回 200 `image/jpeg` 88 KB（JPEG SOI `ffd8`）；客户端 0.15 秒断开（curl 退出码 28）后同 `sid` 接管请求 200 成功、health 正常；`/api/frames/apply` 应用 0:24 重新生成海报/背景并写入 `frame_at=23.64`。
+  - 暂停 / 继续 / 取消：新登记 case4/5 后启动增量任务，1.2 秒时 state=running、active 两条；暂停 → state=paused，进行中探测被中断并退回 pending（attempts 0），容器内无残留 ffmpeg/ffprobe；继续 → running、active 恢复；取消 → 1.5 秒后 state=idle、stats pending=2，case4/5 无残留产物，日志 `本轮已取消：已处理 0（成功 0 / 失败 0），剩余 2 个待处理`。
+  - Emby 刷新链路：鉴权与索引正常，测试路径在 Emby 中匹配 0 条（测试文件不在正式库路径，且配置未配 `path_map`），提交 3 条、刷新 0 条，与 Python 行为一致。
+  - 实时监听：继承旧库中已启用的自动化任务（`media`，360 分钟、监听 /media），启动日志 `实时监听已启动`、`实时监听：任务 … 监听 /media（静默 60 秒后入队）`；自动化列表与 doctor 均正常加载该任务。
+  - 收尾：删除测试容器、测试媒体目录与测试配置副本；正式容器保持 v1.3.0 healthy。
+
+发现并修复的镜像构建缺陷：首次推送的 `latest-rs`（`sha-7f3a7ca-rs`、`sha-26d56f8-rs` 同）里是 437 KB 的空壳二进制——`--doctor` 无输出、服务不监听端口。原因：`rust:1-bookworm` 当前的 Cargo（1.100+）把本包产物与指纹从 `release/deps/` + `.fingerprint/` 挪到了 `release/build/<包名>/<哈希>/{out,fingerprint}`，Dockerfile 的清理 glob 没删到；而 `COPY rust/src` 带来的文件 mtime 比占位构建旧，cargo 判定最新跳过编译，把占位二进制拷进镜像（已用最小样例在本地复现）。
+
+- 修复（提交 `74b7796`）：清理加删 `target/*/release/build/strm-scraper-rs*` 与 `target/*/release/libstrm_scraper_rs.*`；二次构建前 `find src -type f -exec touch {} +` 兜底；构建结束校验 `/out-bin` 不小于 1 MB（实际 amd64 约 16.6 MB）。
+- 修复后 CI 成功：镜像二进制层由 189 KB 变为 6.39 MB；飞牛拉取新 digest（`47c13f24…`）复测通过全部项目。
+- 遗留：`sha-7f3a7ca-rs`、`sha-26d56f8-rs` 两个坏标签仍在 Docker Hub / GHCR（无 API 凭据未删），建议在仓库页面手动删除；`latest-rs` 与之后的标签均为修复版。
+
+发布 v2.0.0：`rust/Cargo.toml` 与 `Cargo.lock` 版本 2.0.0-dev → 2.0.0；README「Rust 版镜像（可选）」、`docs/DEPLOY.md` 第 9 节、`docs/dockerhub.md` 补使用说明；打附注标签 `v2.0.0-rs` 推送，`docker-rust.yml` 产出 `v2.0.0-rs`，`docker.yml` 经任务级 `if` 跳过。
